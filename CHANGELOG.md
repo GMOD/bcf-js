@@ -1,0 +1,14 @@
+## [1.0.0](https://github.com/GMOD/bcf-js/compare/...v1.0.0) (2026-12-24)
+
+### Bug Fixes
+
+- Code equal genotypes alike, follow the header's INFO types, and budget for built records ([41a3536](https://github.com/GMOD/bcf-js/commit/41a3536e850ede8e6ceb650054060f21cfd6a0bb))
+
+### Features
+
+- Read BCF2 by region through its CSI index ([fc4c982](https://github.com/GMOD/bcf-js/commit/fc4c9825bff61a2c6ad633245c22bb2cfc55e216))
+
+### Tests
+
+- Keep the Variant comparison inside its time limit on a loaded machine ([44bd141](https://github.com/GMOD/bcf-js/commit/44bd141b27bfc2a316cd76cbcb5b8e50de252417))
+

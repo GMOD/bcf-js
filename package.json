@@ -1,6 +1,6 @@
 {
   "name": "@gmod/bcf",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "packageManager": "pnpm@11.15.1",
   "description": "Read CSI-indexed BCF files, the binary form of VCF",
   "type": "module",

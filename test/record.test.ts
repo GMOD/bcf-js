@@ -12,6 +12,8 @@ const FIXTURES = [
   '1kg_gt',
   '1kg_formats',
   'sv_sites',
+  'odd',
+  'reheadered',
 ]
 
 // numbers as bcftools prints them, so its VCF and the BCF compare equal
@@ -52,10 +54,14 @@ function readGenotypes(record: Pick<Variant, 'processGenotypes'>) {
   return seen
 }
 
-test.each(FIXTURES)('%s: the header is the one bcftools prints', async name => {
-  const { bcf, headerText } = openFixture(name)
-  expect((await bcf.getHeader()).text).toBe(headerText)
-})
+// bcftools moves the PASS line when it prints a reheadered file
+test.each(FIXTURES.filter(name => name !== 'reheadered'))(
+  '%s: the header is the one bcftools prints',
+  async name => {
+    const { bcf, headerText } = openFixture(name)
+    expect((await bcf.getHeader()).text).toBe(headerText)
+  },
+)
 
 test.each(FIXTURES)('%s: records print as bcftools prints them', async name => {
   const { bcf, vcfLines } = openFixture(name)

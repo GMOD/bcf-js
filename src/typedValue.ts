@@ -77,7 +77,11 @@ export function readInt(view: DataView, offset: number, type: number) {
  * value written 0.1 reads as 0.1 and not 0.10000000149011612.
  */
 export function shortestFloat(value: number) {
-  if (Number.isInteger(value) || !Number.isFinite(value)) {
+  // a float32 holds every integer up to 2^24, and only some past it
+  if (
+    !Number.isFinite(value) ||
+    (Number.isInteger(value) && Math.abs(value) <= 2 ** 24)
+  ) {
     return value
   }
   // nine significant digits identify any float32
@@ -88,6 +92,15 @@ export function shortestFloat(value: number) {
     }
   }
   return +value.toPrecision(9)
+}
+
+// htslib writes inf and nan, and the spec allows INFINITY too, in any case
+const INFINITE = /^([+-]?)inf(?:inity)?$/i
+
+/** The number VCF text spells. */
+export function textToNumber(text: string) {
+  const infinite = INFINITE.exec(text)
+  return infinite ? (infinite[1] === '-' ? -Infinity : Infinity) : +text
 }
 
 /** A number as VCF text spells it. */
@@ -177,7 +190,10 @@ export function vectorToText(
 ) {
   const size = sizeOfType(type)
   if (type === CHAR) {
-    return readText(block.bytes, start, start + length) || '.'
+    // htslib's bcf_str_missing
+    return length === 1 && block.bytes[start] === 7
+      ? '.'
+      : readText(block.bytes, start, start + length) || '.'
   }
   let text = ''
   for (let i = 0; i < length && size > 0; i++) {

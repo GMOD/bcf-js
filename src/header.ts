@@ -35,9 +35,9 @@ export class BcfHeader {
     for (const line of lines) {
       const section = /^##(FILTER|INFO|FORMAT|contig)=</.exec(line)?.[1]
       if (section) {
-        // quoted text can hold anything, `,ID=` included
-        const keys = line.replaceAll(/"(?:[^"\\]|\\.)*"/g, '""')
-        const id = /[<,]ID=([^,>]+)/.exec(keys)?.[1]
+        // quoted text and bracketed lists can hold anything, `,ID=` included
+        const keys = line.replaceAll(/"(?:[^"\\]|\\.)*"|\[[^\]]*\]/g, '')
+        const id = /[<,]ID=([^,>]+)/.exec(keys)?.[1]?.trim()
         const idx = /[<,]IDX=(\d+)/.exec(keys)?.[1]
         if (id !== undefined) {
           const [names, ids] =

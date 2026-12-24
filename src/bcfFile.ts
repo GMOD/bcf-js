@@ -53,6 +53,11 @@ export interface BcfFileOptions {
     BgzfWorkerPool | Promise<BgzfWorkerPool | undefined> | undefined
 }
 
+// What a built record weighs on the heap beside the bytes it is a view into,
+// measured on 400,000 sites-only records. Those take ~55 bytes each, so a
+// budget counting bytes alone would hold eight times what it was given.
+const RECORD_HEAP_BYTES = 400
+
 interface CachedChunk {
   records: BcfRecord[]
   bytes: number
@@ -108,8 +113,6 @@ export default class BcfFile {
       maxSize: chunkCacheSize,
       idleTimeoutMs: chunkCacheIdleTimeoutMs,
       ...(chunkCacheBudget ? { budget: chunkCacheBudget } : {}),
-      // a record is a view into its chunk, so the chunk's bytes are what an
-      // entry holds on to
       sizeOf: chunk => chunk.bytes,
       cacheKey: ({ minv, maxv }) => `${minv.toString()}-${maxv.toString()}`,
       fill: (chunk, signal) => this.readChunk(chunk, signal),
@@ -279,9 +282,13 @@ export default class BcfFile {
       chunk,
       await this.bgzfWorkerPool,
     )
+    const records = readRecords(inflated, chunk.minv.dataPosition, header)
     return {
-      records: readRecords(inflated, chunk.minv.dataPosition, header),
-      bytes: inflated.segments.reduce((sum, s) => sum + s.length, 0),
+      records,
+      bytes: inflated.segments.reduce(
+        (sum, s) => sum + s.length,
+        records.length * RECORD_HEAP_BYTES,
+      ),
     }
   }
 }

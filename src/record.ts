@@ -8,6 +8,7 @@ import {
   readTypedVector,
   shortestFloat,
   sizeOfType,
+  textToNumber,
   vectorToText,
 } from './typedValue.ts'
 
@@ -40,6 +41,18 @@ export interface FormatNumbers {
   /** `valuesPerSample` entries for each sample in turn; NaN where missing. */
   values: Float64Array
   valuesPerSample: number
+}
+
+/** Text `t` of those joined from offset `at` spans `[bounds[t], bounds[t + 1])`. */
+function boundsOf(texts: string[], at: number) {
+  const bounds = new Int32Array(texts.length + 1)
+  let end = at
+  for (const [t, text] of texts.entries()) {
+    bounds[t] = end
+    end += text.length
+  }
+  bounds[texts.length] = end
+  return bounds
 }
 
 function decodePercent(text: string) {
@@ -105,18 +118,19 @@ export class BcfRecord {
     this.block = block
     this.fileOffset = fileOffset
     const sharedLength = view.getUint32(offset, true)
-    this.byteLength =
-      LENGTHS_BYTES + sharedLength + view.getUint32(offset + 4, true)
+    const samplesLength = view.getUint32(offset + 4, true)
+    this.byteLength = LENGTHS_BYTES + sharedLength + samplesLength
 
     const fixed = offset + LENGTHS_BYTES
     this.refId = view.getInt32(fixed, true)
     this.start = view.getInt32(fixed + 4, true)
-    this.end = this.start + Math.max(1, view.getInt32(fixed + 8, true))
     this.infoCount = view.getUint16(fixed + 16, true)
     const alleleCount = view.getUint16(fixed + 18, true)
     const sampleWord = view.getUint32(fixed + 20, true)
     this.sampleCount = sampleWord & 0xffffff
-    this.formatCount = sampleWord >>> 24
+    // early htslib subset files down to no samples and left the field count
+    this.formatCount =
+      this.sampleCount === 0 || samplesLength === 0 ? 0 : sampleWord >>> 24
     this.formatStart = fixed + sharedLength
 
     const chrom = header.contigs[this.refId]
@@ -148,6 +162,10 @@ export class BcfRecord {
     }
     this.REF = alleles[0] ?? '.'
     this.ALT = alleles.length > 1 ? alleles.slice(1) : undefined
+
+    // a negative length is one its writer got wrong, which htslib recomputes
+    const span = view.getInt32(fixed + 8, true)
+    this.end = this.start + Math.max(1, span < 0 ? this.REF.length : span)
 
     const filter = readTypedVector(block, pos)
     const filters: string[] = []
@@ -195,25 +213,35 @@ export class BcfRecord {
 
   private readInfoValue(name: string, vector: TypedVector): InfoValue {
     const { type, length, start } = vector
-    if (length === 0 || this.header.infoMeta[name]?.Type === 'Flag') {
+    const declared = this.header.infoMeta[name]?.Type
+    if (length === 0 || declared === 'Flag') {
       return true
     }
+    // storage and header disagree once `bcftools reheader` changes a type, and
+    // the header is what a reader of the VCF text goes by
+    const isNumber = declared === 'Integer' || declared === 'Float'
     if (type === CHAR) {
       const text = readText(this.block.bytes, start, vector.end)
       return text === ''
         ? true
         : text
             .split(',')
-            .map(v => (v === '.' || v === '' ? undefined : decodePercent(v)))
+            .map(v =>
+              v === '.' || v === ''
+                ? undefined
+                : isNumber
+                  ? textToNumber(v)
+                  : decodePercent(v),
+            )
     }
     const size = sizeOfType(type)
-    const values: (number | undefined)[] = []
+    const values: (string | number | undefined)[] = []
     for (let i = 0; i < length; i++) {
       const value = readNumber(this.block, start + i * size, type)
       if (value === END_OF_VECTOR) {
         break
       }
-      values.push(value)
+      values.push(isNumber || value === undefined ? value : numberToText(value))
     }
     return values
   }
@@ -232,12 +260,14 @@ export class BcfRecord {
 
   /** One INFO field, without decoding the rest. */
   infoValue(key: string) {
+    // the last where a key repeats, as INFO has it
+    let last: TypedVector | undefined
     for (const [name, vector] of this.infoFields()) {
       if (name === key) {
-        return this.readInfoValue(name, vector)
+        last = vector
       }
     }
-    return undefined
+    return last && this.readInfoValue(key, last)
   }
 
   // Where each FORMAT field's values lie. BCF stores a field's values for all
@@ -318,59 +348,75 @@ export class BcfRecord {
    * comparing their bytes as one integer and never become text.
    */
   private internColumn(name: string, column: TypedVector) {
-    const { bytes, view } = this.block
+    const { bytes } = this.block
     const { sampleCount } = this
     const codes = new Uint32Array(sampleCount)
     const texts: string[] = []
     const stride = column.length * sizeOfType(column.type)
+    const codeByText = new Map<string, number>()
+    const codeAt = (start: number) => {
+      const text = this.cellText(name, column, start)
+      let code = codeByText.get(text)
+      if (code === undefined) {
+        code = texts.length
+        texts.push(text)
+        codeByText.set(text, code)
+      }
+      return code
+    }
 
     if (stride === 0 || stride > 4) {
-      const codeByText = new Map<string, number>()
       for (let i = 0; i < sampleCount; i++) {
-        const text = this.cellText(name, column, column.start + i * stride)
-        let code = codeByText.get(text)
-        if (code === undefined) {
-          code = texts.length
-          texts.push(text)
-          codeByText.set(text, code)
-        }
-        codes[i] = code
+        codes[i] = codeAt(column.start + i * stride)
       }
       return { codes, texts }
     }
 
-    const memo = new Int32Array(MEMO_SIZE)
+    // Values already coded, by their bytes. Two of these can share a code: a
+    // GT left off and one written `.` differ in bytes and are one genotype.
+    const memoKeys = new Int32Array(MEMO_SIZE)
+    const memoCodes = new Int32Array(MEMO_SIZE)
+    let memoCount = 0
     let overflow: Map<number, number> | undefined
-    for (let i = 0, at = column.start; i < sampleCount; i++, at += stride) {
-      const key =
-        stride === 2
-          ? bytes[at]! | (bytes[at + 1]! << 8)
-          : stride === 1
-            ? bytes[at]!
-            : stride === 4
-              ? view.getInt32(at, true)
-              : bytes[at]! | (bytes[at + 1]! << 8) | (bytes[at + 2]! << 16)
-      const seen = Math.min(texts.length, MEMO_SIZE)
-      let code = 0
-      while (code < seen && memo[code] !== key) {
-        code++
-      }
-      if (code === seen) {
-        const known = overflow?.get(key)
-        if (known === undefined) {
-          code = texts.length
-          texts.push(this.cellText(name, column, at))
-          if (code < MEMO_SIZE) {
-            memo[code] = key
-          } else {
-            overflow ??= new Map()
-            overflow.set(key, code)
-          }
-        } else {
-          code = known
+    // out of the loop, which calls it only where the value changes
+    const codeOf = (key: number, start: number) => {
+      for (let m = 0; m < memoCount; m++) {
+        if (memoKeys[m] === key) {
+          return memoCodes[m]!
         }
       }
-      codes[i] = code
+      let code = overflow?.get(key)
+      if (code === undefined) {
+        code = codeAt(start)
+        if (memoCount < MEMO_SIZE) {
+          memoKeys[memoCount] = key
+          memoCodes[memoCount++] = code
+        } else {
+          overflow ??= new Map()
+          overflow.set(key, code)
+        }
+      }
+      return code
+    }
+
+    let lastKey = 0
+    let lastCode = -1
+    for (let i = 0, at = column.start; i < sampleCount; i++, at += stride) {
+      let key = bytes[at]!
+      if (stride > 1) {
+        key |= bytes[at + 1]! << 8
+        if (stride > 2) {
+          key |= bytes[at + 2]! << 16
+          if (stride > 3) {
+            key |= bytes[at + 3]! << 24
+          }
+        }
+      }
+      if (key !== lastKey || lastCode === -1) {
+        lastKey = key
+        lastCode = codeOf(key, at)
+      }
+      codes[i] = lastCode
     }
     return { codes, texts }
   }
@@ -436,9 +482,17 @@ export class BcfRecord {
    * end to end, so equal genotypes come as equal ranges.
    */
   processGenotypes(callback: GenotypeCallback) {
-    this.processFormatFields(['GT'], (str, ranges, sampleIdx) =>
-      callback(str, ranges[0]!, ranges[1]!, sampleIdx),
-    )
+    // its own loop, since processFormatFields' per-key one costs twice this
+    const coded = this.genotypeCodes()
+    if (coded) {
+      const { codes, genotypes } = coded
+      const str = genotypes.join('')
+      const bounds = boundsOf(genotypes, 0)
+      for (let i = 0; i < codes.length; i++) {
+        const code = codes[i]!
+        callback(str, bounds[code]!, bounds[code + 1]!, i)
+      }
+    }
   }
 
   /**
@@ -447,30 +501,24 @@ export class BcfRecord {
    */
   processFormatFields(keys: string[], callback: FormatFieldsCallback) {
     let str = ''
-    const fields = keys.flatMap((key, k) => {
+    const fields: { k: number; codes: Uint32Array; bounds: Int32Array }[] = []
+    for (const [k, key] of keys.entries()) {
       const column = this.columns.get(key)
-      if (!column) {
-        return []
+      if (column) {
+        const { codes, texts } = this.internColumn(key, column)
+        fields.push({ k: k * 2, codes, bounds: boundsOf(texts, str.length) })
+        str += texts.join('')
       }
-      const { codes, texts } = this.internColumn(key, column)
-      // text t spans [bounds[t], bounds[t + 1])
-      const bounds = new Int32Array(texts.length + 1)
-      for (const [t, text] of texts.entries()) {
-        bounds[t] = str.length
-        str += text
-      }
-      bounds[texts.length] = str.length
-      return [{ k, codes, bounds }]
-    })
+    }
     if (fields.length === 0) {
       return
     }
     const ranges = new Int32Array(keys.length * 2).fill(-1)
     for (let i = 0; i < this.sampleCount; i++) {
-      for (const { k, codes, bounds } of fields) {
-        const code = codes[i]!
-        ranges[k * 2] = bounds[code]!
-        ranges[k * 2 + 1] = bounds[code + 1]!
+      for (const field of fields) {
+        const code = field.codes[i]!
+        ranges[field.k] = field.bounds[code]!
+        ranges[field.k + 1] = field.bounds[code + 1]!
       }
       callback(str, ranges, i)
     }

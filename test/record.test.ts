@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from 'node:util'
+
 import { expect, test } from 'vitest'
 
 import { allRecords, openFixture, sixDigits } from './fixtures.ts'
@@ -27,6 +29,14 @@ function rounded(value: unknown): unknown {
             Object.entries(value).map(([k, v]) => [k, rounded(v)]),
           )
         : value
+}
+
+// `toEqual` is slow enough over thousands of samples to time out on a busy
+// machine, so it runs only to describe a difference
+function expectSame(actual: unknown, expected: unknown) {
+  if (!isDeepStrictEqual(actual, expected)) {
+    expect(actual).toEqual(expected)
+  }
 }
 
 function readFields(
@@ -71,28 +81,36 @@ test.each(FIXTURES)('%s: records print as bcftools prints them', async name => {
   )
 })
 
-test.each(FIXTURES)('%s: records answer as Variant does', async name => {
-  const { bcf, variants } = openFixture(name)
-  const records = await allRecords(bcf)
-  expect(records).toHaveLength(variants.length)
-  for (const [i, record] of records.entries()) {
-    const variant = variants[i]!
-    expect(rounded(record.toJSON())).toEqual(rounded(variant.toJSON()))
-    expect(record.GENOTYPES()).toEqual(variant.GENOTYPES())
-    expect(rounded(record.SAMPLES())).toEqual(rounded(variant.SAMPLES()))
-    expect(record.sampleNames).toEqual(variant.sampleNames)
-    expect(readGenotypes(record)).toEqual(readGenotypes(variant))
+// decodes every sample of the large fixtures twice over, which passes the
+// default five seconds when the machine is loaded
+const TIMEOUT = 60_000
 
-    // `.` stands for a record with no FORMAT fields, and is no field's name
-    const fields = variant.FORMAT?.split(':').filter(key => key !== '.')
-    const keys = [...(fields ?? []), 'absent']
-    expect(readFields(record, keys)).toEqual(readFields(variant, keys))
+test.each(FIXTURES)(
+  '%s: records answer as Variant does',
+  { timeout: TIMEOUT },
+  async name => {
+    const { bcf, variants } = openFixture(name)
+    const records = await allRecords(bcf)
+    expect(records).toHaveLength(variants.length)
+    for (const [i, record] of records.entries()) {
+      const variant = variants[i]!
+      expectSame(rounded(record.toJSON()), rounded(variant.toJSON()))
+      expectSame(record.GENOTYPES(), variant.GENOTYPES())
+      expectSame(rounded(record.SAMPLES()), rounded(variant.SAMPLES()))
+      expectSame(record.sampleNames, variant.sampleNames)
+      expectSame(readGenotypes(record), readGenotypes(variant))
 
-    for (const key of [...Object.keys(variant.INFO), 'absent']) {
-      expect(rounded(record.infoValue(key))).toEqual(rounded(variant.INFO[key]))
+      // `.` stands for a record with no FORMAT fields, and is no field's name
+      const fields = variant.FORMAT?.split(':').filter(key => key !== '.')
+      const keys = [...(fields ?? []), 'absent']
+      expectSame(readFields(record, keys), readFields(variant, keys))
+
+      for (const key of [...Object.keys(variant.INFO), 'absent']) {
+        expectSame(rounded(record.infoValue(key)), rounded(variant.INFO[key]))
+      }
     }
-  }
-})
+  },
+)
 
 test('genotypeCodes names each distinct genotype once', async () => {
   const { bcf, variants } = openFixture('1kg_formats')

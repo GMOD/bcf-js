@@ -1,3 +1,9 @@
+## [2.0.1](https://github.com/GMOD/bcf-js/compare/v2.0.0...v2.0.1) (2026-12-24)
+
+### Bug Fixes
+
+- Need @gmod/bam 10.3.3, as 10.3.2 read up to 1.8x the bytes for a region ([f3a8a5b](https://github.com/GMOD/bcf-js/commit/f3a8a5bf54076879176afbd73f72781d3812376b))
+
 ## [2.0.0](https://github.com/GMOD/bcf-js/compare/v1.0.0...v2.0.0) (2026-12-24)
 
 ## [1.0.0](https://github.com/GMOD/bcf-js/compare/...v1.0.0) (2026-12-24)

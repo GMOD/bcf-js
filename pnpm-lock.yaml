@@ -9,8 +9,8 @@ importers:
   .:
     dependencies:
       '@gmod/bam':
-        specifier: ^10.3.1
-        version: 10.3.1
+        specifier: ^10.3.3
+        version: 10.3.3
       '@gmod/bgzf-filehandle':
         specifier: ^6.8.4
         version: 6.8.5
@@ -102,8 +102,8 @@ packages:
     resolution: {integrity: sha512-IkO+/KEUvwbVpiURZg+P7zF74z5Jxe0UgJxVni+RtoHQ6IZieXaO02kmadomap/q+l6bc/jdPGGqTjhuZnuz1Q==}
     engines: {node: ^20.19.0 || ^22.13.0 || >=24}
 
-  '@gmod/bam@10.3.1':
-    resolution: {integrity: sha512-KbCmm67GYKYSwLKPnOIpkk0zwzrOE1RNsDL45l1O7K3oA6zrQlAlQJzfTmJMk8gVGAf3Su0eI2aOx/+eU75gbg==}
+  '@gmod/bam@10.3.3':
+    resolution: {integrity: sha512-p42WRlp2jg6dHWypaxtwP1klpXybltqBR1qXJ/rGYEKxnjZo7Z9GY50Lw9XHJXrc5XSiC3Idkclci9Agw3Cgxw==}
 
   '@gmod/bgzf-filehandle@6.8.5':
     resolution: {integrity: sha512-kVM/7/OSMkUba9PEokm7kZ3jZqXxZdtYNFjZe6S2a48Xpci7SL74dTBwyFAYCoLm5/ynd8Pr9S2Ycy7Fbvjs2A==}
@@ -1221,7 +1221,7 @@ snapshots:
       '@eslint/core': 1.2.1
       levn: 0.4.1
 
-  '@gmod/bam@10.3.1':
+  '@gmod/bam@10.3.3':
     dependencies:
       '@gmod/bgzf-filehandle': 6.8.5
       '@gmod/shared-read-cache': 2.1.0

@@ -1,0 +1,10 @@
+node_modules/
+dist/
+esm/
+.eslintcache
+*.swp
+*.tgz
+*.cpuprofile
+.vscode/
+.claude/settings.local.json
+.claude/worktrees/

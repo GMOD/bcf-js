@@ -1,0 +1,129 @@
+import { expect, test } from 'vitest'
+
+import { allRecords, openFixture, sixDigits } from './fixtures.ts'
+
+import type { FormatFieldsCallback, Variant } from '@gmod/vcf'
+
+const FIXTURES = [
+  'edge42',
+  'edge44',
+  'reversed',
+  'wide',
+  '1kg_gt',
+  '1kg_formats',
+  'sv_sites',
+]
+
+// numbers as bcftools prints them, so its VCF and the BCF compare equal
+function rounded(value: unknown): unknown {
+  return typeof value === 'number' && Number.isFinite(value)
+    ? +value.toPrecision(Number.isInteger(value) ? 10 : 6)
+    : Array.isArray(value)
+      ? value.map(rounded)
+      : typeof value === 'object' && value !== null
+        ? Object.fromEntries(
+            Object.entries(value).map(([k, v]) => [k, rounded(v)]),
+          )
+        : value
+}
+
+function readFields(
+  record: {
+    processFormatFields: (keys: string[], cb: FormatFieldsCallback) => void
+  },
+  keys: string[],
+) {
+  const seen: (string | undefined)[][] = []
+  record.processFormatFields(keys, (str, ranges, sampleIdx) => {
+    seen[sampleIdx] = keys.map((_key, k) =>
+      ranges[k * 2] === -1
+        ? undefined
+        : sixDigits(str.slice(ranges[k * 2], ranges[k * 2 + 1])),
+    )
+  })
+  return seen
+}
+
+function readGenotypes(record: Pick<Variant, 'processGenotypes'>) {
+  const seen: string[] = []
+  record.processGenotypes((str, start, end, sampleIdx) => {
+    seen[sampleIdx] = str.slice(start, end)
+  })
+  return seen
+}
+
+test.each(FIXTURES)('%s: the header is the one bcftools prints', async name => {
+  const { bcf, headerText } = openFixture(name)
+  expect((await bcf.getHeader()).text).toBe(headerText)
+})
+
+test.each(FIXTURES)('%s: records print as bcftools prints them', async name => {
+  const { bcf, vcfLines } = openFixture(name)
+  const records = await allRecords(bcf)
+  expect(records.map(r => sixDigits(r.toString()))).toEqual(
+    vcfLines.map(sixDigits),
+  )
+})
+
+test.each(FIXTURES)('%s: records answer as Variant does', async name => {
+  const { bcf, variants } = openFixture(name)
+  const records = await allRecords(bcf)
+  expect(records).toHaveLength(variants.length)
+  for (const [i, record] of records.entries()) {
+    const variant = variants[i]!
+    expect(rounded(record.toJSON())).toEqual(rounded(variant.toJSON()))
+    expect(record.GENOTYPES()).toEqual(variant.GENOTYPES())
+    expect(rounded(record.SAMPLES())).toEqual(rounded(variant.SAMPLES()))
+    expect(record.sampleNames).toEqual(variant.sampleNames)
+    expect(readGenotypes(record)).toEqual(readGenotypes(variant))
+
+    // `.` stands for a record with no FORMAT fields, and is no field's name
+    const fields = variant.FORMAT?.split(':').filter(key => key !== '.')
+    const keys = [...(fields ?? []), 'absent']
+    expect(readFields(record, keys)).toEqual(readFields(variant, keys))
+
+    for (const key of [...Object.keys(variant.INFO), 'absent']) {
+      expect(rounded(record.infoValue(key))).toEqual(rounded(variant.INFO[key]))
+    }
+  }
+})
+
+test('genotypeCodes names each distinct genotype once', async () => {
+  const { bcf, variants } = openFixture('1kg_formats')
+  for (const [i, record] of (await allRecords(bcf)).entries()) {
+    const { codes, genotypes } = record.genotypeCodes()!
+    expect(new Set(genotypes).size).toBe(genotypes.length)
+    expect(Array.from(codes, code => genotypes[code])).toEqual(
+      readGenotypes(variants[i]!),
+    )
+  }
+})
+
+test('formatNumbers reads a field past every width of integer', async () => {
+  const { bcf } = openFixture('edge42')
+  const record = (await allRecords(bcf))[1]!
+  expect(record.formatNumbers('GQ')).toEqual({
+    valuesPerSample: 1,
+    values: Float64Array.of(48, Number.NaN, 300),
+  })
+  expect(record.formatNumbers('AD')).toEqual({
+    valuesPerSample: 3,
+    values: Float64Array.of(1, 2, 3, NaN, NaN, NaN, 70000, 2, NaN),
+  })
+  expect(record.formatNumbers('FT')).toBeUndefined()
+  expect(record.formatNumbers('PL')).toBeUndefined()
+})
+
+test('a float reads as the decimal it was written as', async () => {
+  const { bcf } = openFixture('edge42')
+  const record = (await allRecords(bcf))[1]!
+  expect(record.QUAL).toBe(29.5)
+  expect([...record.formatNumbers('VAF')!.values]).toContain(0.12345679)
+  expect(record.INFO.AF).toEqual([0.5, 1e-10])
+})
+
+test('quoted header text is not read as keys', async () => {
+  const { bcf } = openFixture('wide')
+  const { strings } = await bcf.getHeader()
+  expect(strings).toEqual(['PASS', 'NOTE', 'GT', 'PS'])
+})

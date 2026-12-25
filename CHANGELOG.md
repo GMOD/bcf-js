@@ -1,3 +1,9 @@
+## [2.1.0](https://github.com/GMOD/bcf-js/compare/v2.0.1...v2.1.0) (2026-12-25)
+
+### Features
+
+- ParseBcf, isBcf and bcfToVcf read a whole file with no index ([5b1b756](https://github.com/GMOD/bcf-js/commit/5b1b756834f953e5cacd0a2d220c54e7352784b3))
+
 ## [2.0.1](https://github.com/GMOD/bcf-js/compare/v2.0.0...v2.0.1) (2026-12-24)
 
 ### Bug Fixes

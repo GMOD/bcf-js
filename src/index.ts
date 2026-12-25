@@ -1,5 +1,6 @@
 export { default as BcfFile } from './bcfFile.ts'
 export type { BcfFileOptions, BcfOpts } from './bcfFile.ts'
 export { BcfHeader } from './header.ts'
+export { bcfToVcf, isBcf, parseBcf } from './parseBcf.ts'
 export { BcfRecord } from './record.ts'
 export type { FormatNumbers, GenotypeCodes } from './record.ts'

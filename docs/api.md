@@ -24,6 +24,16 @@ compressed bytes.
   `{ refName, start, end }[]` takes, from the index.
 - `clearChunkCache()`: drop every cached chunk.
 
+## Whole files
+
+These take a file's decompressed bytes and need no index.
+
+- `isBcf(bytes)`: whether the bytes open a BCF.
+- `parseBcf(bytes)`: `{ header, records }`, every record in file order. A
+  record's `fileOffset` is its offset into `bytes`. A file cut off partway
+  throws.
+- `bcfToVcf(bytes)`: the file as VCF text.
+
 ## `BcfHeader`
 
 - `text`: the VCF header, as `bcftools view -h` prints it.

@@ -69,6 +69,12 @@ export class BcfHeader {
   }
 }
 
+/** Where the records start, from the first bytes of a decompressed BCF. */
+export function headerEnd(bytes: Uint8Array) {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+  return FIXED_HEADER_BYTES + view.getUint32(5, true)
+}
+
 /**
  * Parse a header off the start of a decompressed BCF, or undefined when
  * `bytes` stops partway through it.
@@ -86,8 +92,7 @@ export function parseHeader(bytes: Uint8Array) {
         : 'not a BCF file',
     )
   }
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
-  const end = FIXED_HEADER_BYTES + view.getUint32(5, true)
+  const end = headerEnd(bytes)
   return end > bytes.length
     ? undefined
     : new BcfHeader(readText(bytes, FIXED_HEADER_BYTES, end))

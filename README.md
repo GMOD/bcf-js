@@ -46,6 +46,23 @@ A record answers the same fields and methods as a `Variant` from
 [`@gmod/vcf`](https://github.com/GMOD/vcf-js), so code that reads one reads the
 other. See [docs/api.md](docs/api.md).
 
+## Reading a whole file
+
+`parseBcf` reads every record from a file's decompressed bytes, with no index.
+It holds the whole file in memory.
+
+```typescript
+import { readFile } from 'node:fs/promises'
+import { gunzipSync } from 'node:zlib'
+import { bcfToVcf, parseBcf } from '@gmod/bcf'
+
+const bytes = gunzipSync(await readFile('calls.bcf'))
+const { header, records } = parseBcf(bytes)
+
+// or the same file as VCF text
+const vcf = bcfToVcf(bytes)
+```
+
 ## Reading many samples
 
 BCF stores each FORMAT field for all samples together, as fixed-width numbers.
@@ -62,8 +79,8 @@ const { values, valuesPerSample } = record.formatNumbers('GQ')
 
 ## Limits
 
-- The BCF must be bgzipped (`bcftools view -Ob`) and have a CSI index. BCF has
-  no other index.
+- Reading by region needs a bgzipped BCF (`bcftools view -Ob`) and its CSI
+  index. BCF has no other index.
 - BCF1, which samtools wrote before 2013, is not read.
 
 ## License

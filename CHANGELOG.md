@@ -1,3 +1,9 @@
+## [2.1.1](https://github.com/GMOD/bcf-js/compare/v2.1.0...v2.1.1) (2026-12-28)
+
+### Chores
+
+- Take @gmod/bam 11 and @gmod/bgzf-filehandle 6.8.7 ([7bad2d9](https://github.com/GMOD/bcf-js/commit/7bad2d9cffab3eda09d8d9c6df0d7ee7f1d8f545))
+
 ## [2.1.0](https://github.com/GMOD/bcf-js/compare/v2.0.1...v2.1.0) (2026-12-25)
 
 ### Features
